@@ -392,6 +392,8 @@ export const strings = {
   view_in_repository: 'View in Repository',
   view_on_x: 'View on {service}',
   view_on_live_site: 'View on Live Site',
+  copy_live_url: 'Copy Live URL',
+  live_url_copied: 'Live URL copied to clipboard.',
   copy_from: 'Copy from…',
   copy_from_x: 'Copy from {locale}',
   translation_options: 'Translation Options',
@@ -519,6 +521,9 @@ export const strings = {
     error: {
       invalid_key: 'Your API Key is invalid or expired. Please double check and try again.',
       search_fetch_failed: 'There was an error while searching assets. Please try again later.',
+      upload_failed: 'The upload failed. Please check the credentials and try again.',
+      cors_error:
+        'The storage rejected the upload. Add this site to the CORS rules of the bucket.',
       image_fetch_failed:
         'There was an error while downloading the selected asset. Please try again later.',
     },
