@@ -238,11 +238,11 @@
 
   $effect.pre(() => {
     // Prefer a cloud storage service that is configured in the site config and has a key
-    const cloudServiceId = Object.keys(allCloudStorageServices).find(
-      (serviceId) =>
-        Object.keys(getMediaLibraryOptions({ libraryName: serviceId })).length &&
-        $prefs?.apiKeys?.[serviceId],
-    );
+    const cloudServiceId = Object.keys(allCloudStorageServices).find((serviceId) => {
+      const options = getMediaLibraryOptions({ libraryName: /** @type {any} */ (serviceId) });
+
+      return Object.keys(options).length && $prefs?.apiKeys?.[serviceId];
+    });
 
     if (cloudServiceId) {
       libraryName = cloudServiceId;

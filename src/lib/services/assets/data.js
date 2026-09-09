@@ -2,6 +2,12 @@ import { getHash } from '@sveltia/utils/crypto';
 import { getPathInfo } from '@sveltia/utils/file';
 import { get, writable } from 'svelte/store';
 import {
+  deleteExternalAssets,
+  isExternalAsset,
+  isExternalFolder,
+  uploadExternalAssets,
+} from '$lib/services/assets/external';
+import {
   allAssetFolders,
   allAssets,
   focusedAsset,
@@ -28,6 +34,7 @@ import { renameIfNeeded, sanitizeFileName } from '$lib/services/utils/file';
  * @import { Writable } from 'svelte/store';
  * @import {
  * Asset,
+ * AssetFolderInfo,
  * CommitAction,
  * CommitChangesOptions,
  * Entry,
@@ -53,6 +60,13 @@ export const assetUpdatesToast = writable({ ...updatesToastDefaultState });
  */
 export const saveAssets = async (uploadingAssets, options) => {
   const { files, folder, originalAsset } = uploadingAssets;
+
+  if (isExternalFolder(folder)) {
+    await uploadExternalAssets(/** @type {AssetFolderInfo} */ (folder), files);
+    assetUpdatesToast.set({ ...updatesToastDefaultState, saved: true, count: files.length });
+
+    return;
+  }
 
   const assetNamesInSameFolder =
     folder?.internalPath !== undefined
@@ -317,10 +331,19 @@ export const moveAssets = async (action, movingAssets) => {
  * an error message and abort the operation.
  */
 export const deleteAssets = async (assets) => {
-  await get(backend)?.commitChanges(
-    assets.map(({ path }) => ({ action: 'delete', path })),
-    { commitType: 'deleteMedia' },
-  );
+  const externalAssets = assets.filter(isExternalAsset);
+  const repoAssets = assets.filter((asset) => !isExternalAsset(asset));
+
+  if (externalAssets.length) {
+    await deleteExternalAssets(externalAssets);
+  }
+
+  if (repoAssets.length) {
+    await get(backend)?.commitChanges(
+      repoAssets.map(({ path }) => ({ action: 'delete', path })),
+      { commitType: 'deleteMedia' },
+    );
+  }
 
   allAssets.update((_allAssets) => _allAssets.filter((asset) => !assets.includes(asset)));
 

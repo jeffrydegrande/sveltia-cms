@@ -7,7 +7,13 @@
   import UploadAssetsButton from '$lib/components/assets/toolbar/upload-assets-button.svelte';
   import ListContainer from '$lib/components/common/list-container.svelte';
   import ListingGrid from '$lib/components/common/listing-grid.svelte';
-  import { canCreateAsset, targetAssetFolder, uploadingAssets } from '$lib/services/assets';
+  import {
+    canCreateAsset,
+    selectedAssetFolder,
+    targetAssetFolder,
+    uploadingAssets,
+  } from '$lib/services/assets';
+  import { hasExternalCredentials } from '$lib/services/assets/external';
   import { assetGroups, currentView, listedAssets } from '$lib/services/assets/view';
 
   /**
@@ -52,7 +58,13 @@
       </ListingGrid>
     {:else}
       <EmptyState>
-        <span role="none">{$_('no_files_found')}</span>
+        <span role="none">
+          {$_(
+            $selectedAssetFolder?.service && !hasExternalCredentials($selectedAssetFolder)
+              ? 'cloud_storage.no_credentials'
+              : 'no_files_found',
+          )}
+        </span>
         {#if !uploadDisabled}
           <UploadAssetsButton label={$_('upload_assets')} />
         {/if}

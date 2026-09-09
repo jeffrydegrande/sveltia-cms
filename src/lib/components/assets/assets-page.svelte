@@ -28,6 +28,7 @@
     showAssetOverlay,
   } from '$lib/services/assets';
   import { assetUpdatesToast } from '$lib/services/assets/data';
+  import { loadExternalAssets } from '$lib/services/assets/external';
   import { getFolderLabelByCollection, listedAssets } from '$lib/services/assets/view';
   import { isSmallScreen } from '$lib/services/user/env';
 
@@ -113,6 +114,7 @@
 
   onMount(() => {
     navigate();
+    loadExternalAssets();
   });
 </script>
 

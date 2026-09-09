@@ -151,8 +151,12 @@
  * @property {(userName: string, password: string) => Promise<boolean>} [signIn] Function to sign in
  * to the service.
  * @property {(query: string, options: { kind?: string, apiKey: string, userName?: string,
- * password?: string }) => Promise<ExternalAsset[]>} search Function to search files.
- * @property {(files: File[], options: { apiKey: string, settings?: object }) => Promise<ExternalAsset[]>} [upload] Function to upload files.
+ * password?: string, settings?: object }) => Promise<ExternalAsset[]>} search Function to search
+ * files.
+ * @property {(files: File[], options: { apiKey: string, settings?: object }) =>
+ * Promise<ExternalAsset[]>} [upload] Function to upload files.
+ * @property {(keys: string[], options: { apiKey: string, settings?: object }) => Promise<void>}
+ * [remove] Function to delete files by object key.
  */
 
 /**
@@ -274,6 +278,8 @@
  * associated entry.
  * @property {boolean} hasTemplateTags Whether the `internalPath` contains template tags like
  * `/assets/images/{{slug}}`, which require special handling like `entryRelative`.
+ * @property {string} [service] Cloud storage service ID, e.g. `r2`, when the folder lists files on
+ * an external service instead of the repository.
  * @see https://decapcms.org/docs/collection-folder/#media-and-public-folder
  */
 
@@ -562,6 +568,7 @@
  * @property {string} [text] Raw text for a plaintext file, like HTML or Markdown.
  * @property {AssetFolderInfo} folder Asset folder info.
  * @property {boolean} [unsaved] Whether the asset is unsaved.
+ * @property {string} [url] Public URL when the asset is stored on an external service.
  */
 
 /**

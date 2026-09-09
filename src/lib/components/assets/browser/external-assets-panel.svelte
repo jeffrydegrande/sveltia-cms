@@ -71,7 +71,7 @@
   // Get media library settings from configuration
   const mediaLibrarySettings = $derived(() => {
     if (serviceType === 'cloud_storage') {
-      const options = getMediaLibraryOptions({ libraryName: serviceId });
+      const options = getMediaLibraryOptions({ libraryName: /** @type {any} */ (serviceId) });
 
       // R2 settings are under 'settings' property, not 'config'
       return options?.settings || {};
@@ -161,6 +161,9 @@
     fileInput.type = 'file';
     fileInput.multiple = true;
 
+    /**
+     *
+     */
     fileInput.onchange = async () => {
       const files = Array.from(fileInput.files ?? []);
 

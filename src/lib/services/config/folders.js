@@ -1,5 +1,6 @@
 import { getPathInfo } from '@sveltia/utils/file';
 import { compare, stripSlashes } from '@sveltia/utils/string';
+import { allCloudStorageServices } from '$lib/services/integrations/media-libraries';
 import { getI18nConfig } from '$lib/services/contents/i18n';
 
 /**
@@ -179,6 +180,24 @@ export const getAllAssetFolders = (config) => {
    * @see https://decapcms.org/docs/collection-folder/#media-and-public-folder
    */
   const assetFolders = [];
+  /**
+   * Cloud storage folders, e.g. An R2 bucket configured under `media_libraries`. These list files
+   * on the service instead of the repository.
+   * @type {Record<string, unknown>}
+   */
+  const configuredLibraries = /** @type {any} */ (config.media_libraries ?? {});
+
+  /** @type {AssetFolderInfo[]} */
+  const serviceFolders = Object.keys(allCloudStorageServices)
+    .filter((serviceId) => !!configuredLibraries[serviceId])
+    .map((serviceId) => ({
+      collectionName: undefined,
+      internalPath: serviceId,
+      publicPath: undefined,
+      entryRelative: false,
+      hasTemplateTags: false,
+      service: serviceId,
+    }));
 
   collections.forEach((collection) => {
     const {
@@ -239,5 +258,5 @@ export const getAllAssetFolders = (config) => {
 
   assetFolders.sort((a, b) => compare(a.internalPath ?? '', b.internalPath ?? ''));
 
-  return [allAssetsFolder, globalAssetFolder, ...assetFolders];
+  return [allAssetsFolder, globalAssetFolder, ...assetFolders, ...serviceFolders];
 };

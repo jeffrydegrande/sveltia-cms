@@ -299,6 +299,7 @@ const uploadFile = async (uploadURL, file, headers) => {
   try {
 
     // Prepare headers for the request, ensuring CORS compatibility
+    /** @type {Record<string, string>} */
     const requestHeaders = {
       ...headers,
       // Don't override Content-Type if it's already in the signed headers
@@ -327,7 +328,7 @@ const uploadFile = async (uploadURL, file, headers) => {
     }
 
     
-  } catch (error) {
+  } catch (/** @type {any} */ error) {
     console.error('Error uploading file:', error);
 
     if (error.message && error.message.includes('CORS')) {
@@ -394,9 +395,10 @@ const search = async (query, { apiKey, settings = {} }) => {
     try {
       /**
        * Fetch all objects using pagination.
-       * @returns {Promise<Array>} All objects from the bucket.
+       * @returns {Promise<{ key: string, size: number, lastModified: Date }[]>} All objects.
        */
       const fetchAllObjects = async () => {
+        /** @type {{ key: string, size: number, lastModified: Date }[]} */
         const allObjects = [];
         let continuationToken = null;
         let requestCount = 0;
@@ -531,7 +533,7 @@ const search = async (query, { apiKey, settings = {} }) => {
       // Sort assets by last modified date in reverse chronological order (newest first)
       assets.sort((a, b) => 
         // For files, sort by lastModified date (newest first)
-         new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
+         new Date(b.lastModified ?? 0).getTime() - new Date(a.lastModified ?? 0).getTime()
       );
 
       return assets;
@@ -603,7 +605,7 @@ const upload = async (files, { apiKey, settings = {} }) => {
                 : 'other';
 
         return {
-          id: fileName,
+          id: `${prefixPath}${fileName}`,
           description: fileName,
           previewURL: publicURL,
           downloadURL: publicURL,
@@ -618,6 +620,41 @@ const upload = async (files, { apiKey, settings = {} }) => {
     console.error('Error uploading to R2:', error);
     return Promise.reject(error);
   }
+};
+
+/**
+ * Delete objects from R2.
+ * @param {string[]} keys Object keys, including any path prefix.
+ * @param {object} options Options.
+ * @param {string} options.apiKey Credentials, see `apiKeyHelp` below.
+ */
+const remove = async (keys, { apiKey }) => {
+  const [accountId, accessKeyId, accessKeySecret, bucketName, bucketRegion = 'auto'] =
+    apiKey.split(':');
+
+  if (!accountId || !accessKeyId || !accessKeySecret || !bucketName) {
+    throw new Error('Invalid API key format');
+  }
+
+  await Promise.all(
+    keys.map(async (key) => {
+      const { url, headers } = await getSignedRequest({
+        method: 'DELETE',
+        region: bucketRegion,
+        accessKeyId,
+        secretAccessKey: accessKeySecret,
+        accountId,
+        bucket: bucketName,
+        path: key,
+      });
+
+      const response = await fetch(url, { method: 'DELETE', headers, mode: 'cors' });
+
+      if (!response.ok) {
+        throw new Error(`Delete failed with status ${response.status}`);
+      }
+    }),
+  );
 };
 
 /**
@@ -640,4 +677,5 @@ export default {
   init,
   search,
   upload,
+  remove,
 };

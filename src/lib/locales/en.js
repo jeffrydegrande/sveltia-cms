@@ -581,6 +581,8 @@ export const strings = {
   // Integrations
   cloud_storage: {
     invalid: 'The service is not configured properly.',
+    no_credentials:
+      'Enter the storage credentials first: open an image field, pick the storage tab and paste the key.',
     auth: {
       initial: 'Sign into {service} to insert media on the storage to entry fields.',
       requested: 'Signing in…',
