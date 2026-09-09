@@ -531,6 +531,11 @@ export const strings = {
     enter_url: 'Enter URL',
     enter_file_url: 'Enter URL of the file:',
     enter_image_url: 'Enter URL of the image:',
+    uploads_disabled: {
+      title: 'Uploads Go to Cloud Storage',
+      description:
+        'Files cannot be saved to the repository. Open the storage tab in the file picker, enter the key, then try again.',
+    },
     large_file: {
       title: 'Large File',
     },

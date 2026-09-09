@@ -5,7 +5,7 @@
   import AssetsPanel from '$lib/components/assets/browser/assets-panel.svelte';
   import DropZone from '$lib/components/assets/shared/drop-zone.svelte';
   import { goto } from '$lib/services/app/navigation';
-  import { allAssets, getAssetFolder, uploadingAssets } from '$lib/services/assets';
+  import { allAssets, canCreateAsset, getAssetFolder, uploadingAssets } from '$lib/services/assets';
   import { selectedCollection } from '$lib/services/contents/collection';
   import { currentView } from '$lib/services/contents/collection/view';
   import { isLargeScreen } from '$lib/services/user/env';
@@ -15,7 +15,7 @@
     folder ?? { internalPath: undefined, entryRelative: false, hasTemplateTags: false },
   );
   // Can’t upload assets if collection assets are saved at entry-relative paths
-  const uploadDisabled = $derived(entryRelative || hasTemplateTags);
+  const uploadDisabled = $derived(entryRelative || hasTemplateTags || !canCreateAsset(folder));
 </script>
 
 {#if internalPath !== undefined && $isLargeScreen && $currentView.showMedia}

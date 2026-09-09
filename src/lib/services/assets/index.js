@@ -5,7 +5,7 @@ import equal from 'fast-deep-equal';
 import { flatten } from 'flat';
 import mime from 'mime';
 import { derived, get, writable } from 'svelte/store';
-import { getDefaultMediaLibraryOptions, transformFile } from '$lib/services/assets/media-library';
+import { getDefaultMediaLibraryOptions, transformFile, isRepositoryUploadDisabled } from '$lib/services/assets/media-library';
 import { backend } from '$lib/services/backends';
 import { fillSlugTemplate } from '$lib/services/common/slug';
 import { siteConfig } from '$lib/services/config';
@@ -709,4 +709,7 @@ selectedAssetFolder.subscribe(() => {
  * @returns {boolean} Result.
  */
 export const canCreateAsset = (assetFolder) =>
-  !!assetFolder && !assetFolder.entryRelative && !assetFolder.hasTemplateTags;
+  !!assetFolder &&
+  !assetFolder.entryRelative &&
+  !assetFolder.hasTemplateTags &&
+  (!!assetFolder.service || !isRepositoryUploadDisabled());

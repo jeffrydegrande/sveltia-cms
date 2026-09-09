@@ -7,6 +7,7 @@ import {
   isExternalFolder,
   uploadExternalAssets,
 } from '$lib/services/assets/external';
+import { isRepositoryUploadDisabled } from '$lib/services/assets/media-library';
 import {
   allAssetFolders,
   allAssets,
@@ -66,6 +67,10 @@ export const saveAssets = async (uploadingAssets, options) => {
     assetUpdatesToast.set({ ...updatesToastDefaultState, saved: true, count: files.length });
 
     return;
+  }
+
+  if (isRepositoryUploadDisabled()) {
+    throw new Error('Uploads to the repository are disabled');
   }
 
   const assetNamesInSameFolder =

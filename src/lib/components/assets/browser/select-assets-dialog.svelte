@@ -19,7 +19,13 @@
   import ExternalAssetsPanel from '$lib/components/assets/browser/external-assets-panel.svelte';
   import InternalAssetsPanel from '$lib/components/assets/browser/internal-assets-panel.svelte';
   import ViewSwitcher from '$lib/components/common/page-toolbar/view-switcher.svelte';
-  import { allAssets, getAssetFolder, getAssetKind, globalAssetFolder } from '$lib/services/assets';
+  import {
+    allAssets,
+    canCreateAsset,
+    getAssetFolder,
+    getAssetKind,
+    globalAssetFolder,
+  } from '$lib/services/assets';
   import {
     getMediaLibraryOptions,
     getStockAssetMediaLibraryOptions,
@@ -287,7 +293,7 @@
       aria-label={$_(`assets_dialog.search_for_${kind ?? 'file'}`)}
     />
   {/if}
-  {#if isDefaultLibrary}
+  {#if isDefaultLibrary && canCreateAsset(selectedFolder)}
     <Button
       variant="primary"
       label={$_('upload')}
@@ -404,7 +410,9 @@
           {searchTerms}
           basePath={selectedFolder.internalPath}
           onDrop={({ files }) => {
-            onDrop(files);
+            if (canCreateAsset(selectedFolder)) {
+              onDrop(files);
+            }
           }}
         />
       {/if}
