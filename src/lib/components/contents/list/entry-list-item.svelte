@@ -36,6 +36,7 @@
       name: collectionName,
       _i18n: { defaultLocale: locale },
     } = collection;
+
     const draftValue = getPropertyValue({
       entry,
       locale,
@@ -43,6 +44,7 @@
       key: 'draft',
       resolveRef: false,
     });
+
     return draftValue === true;
   });
 
