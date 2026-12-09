@@ -392,6 +392,8 @@ export const strings = {
   view_in_repository: 'View in Repository',
   view_on_x: 'View on {service}',
   view_on_live_site: 'View on Live Site',
+  copy_live_url: 'Copy Live URL',
+  live_url_copied: 'Live URL copied to clipboard.',
   copy_from: 'Copy from…',
   copy_from_x: 'Copy from {locale}',
   translation_options: 'Translation Options',
@@ -519,6 +521,9 @@ export const strings = {
     error: {
       invalid_key: 'Your API Key is invalid or expired. Please double check and try again.',
       search_fetch_failed: 'There was an error while searching assets. Please try again later.',
+      upload_failed: 'The upload failed. Please check the credentials and try again.',
+      cors_error:
+        'The storage rejected the upload. Add this site to the CORS rules of the bucket.',
       image_fetch_failed:
         'There was an error while downloading the selected asset. Please try again later.',
     },
@@ -526,6 +531,11 @@ export const strings = {
     enter_url: 'Enter URL',
     enter_file_url: 'Enter URL of the file:',
     enter_image_url: 'Enter URL of the image:',
+    uploads_disabled: {
+      title: 'Uploads Go to Cloud Storage',
+      description:
+        'Files cannot be saved to the repository. Open the storage tab in the file picker, enter the key, then try again.',
+    },
     large_file: {
       title: 'Large File',
     },
@@ -576,6 +586,8 @@ export const strings = {
   // Integrations
   cloud_storage: {
     invalid: 'The service is not configured properly.',
+    no_credentials:
+      'Enter the storage credentials first: open an image field, pick the storage tab and paste the key.',
     auth: {
       initial: 'Sign into {service} to insert media on the storage to entry fields.',
       requested: 'Signing in…',

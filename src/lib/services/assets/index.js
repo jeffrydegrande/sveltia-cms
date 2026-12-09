@@ -5,7 +5,7 @@ import equal from 'fast-deep-equal';
 import { flatten } from 'flat';
 import mime from 'mime';
 import { derived, get, writable } from 'svelte/store';
-import { getDefaultMediaLibraryOptions, transformFile } from '$lib/services/assets/media-library';
+import { getDefaultMediaLibraryOptions, transformFile, isRepositoryUploadDisabled } from '$lib/services/assets/media-library';
 import { backend } from '$lib/services/backends';
 import { fillSlugTemplate } from '$lib/services/common/slug';
 import { siteConfig } from '$lib/services/config';
@@ -222,7 +222,7 @@ export const getMediaKind = async (source) => {
 export const canEditAsset = (asset) => {
   const type = mime.getType(asset.path);
 
-  return !!type && isTextFileType(type);
+  return !asset.folder?.service && !!type && isTextFileType(type);
 };
 
 /**
@@ -553,6 +553,11 @@ export const getAssetPublicURL = (
   asset,
   { pathOnly = false, allowSpecial = false, entry = undefined } = {},
 ) => {
+  // Assets on a cloud storage service already have a complete public URL
+  if (asset.folder?.service) {
+    return asset.url;
+  }
+
   const { publicPath, entryRelative, hasTemplateTags } =
     get(allAssetFolders).find(({ collectionName }) =>
       getCollectionsByAsset(asset).some((collection) => collection.name === collectionName),
@@ -670,7 +675,7 @@ export const getAssetDetails = async (asset) => {
 
   return {
     publicURL,
-    repoBlobURL: blobBaseURL ? `${blobBaseURL}/${path}` : undefined,
+    repoBlobURL: blobBaseURL && !asset.folder?.service ? `${blobBaseURL}/${path}` : undefined,
     dimensions,
     duration,
     usedEntries: url ? await getEntriesByAssetURL(url) : [],
@@ -704,4 +709,7 @@ selectedAssetFolder.subscribe(() => {
  * @returns {boolean} Result.
  */
 export const canCreateAsset = (assetFolder) =>
-  !!assetFolder && !assetFolder.entryRelative && !assetFolder.hasTemplateTags;
+  !!assetFolder &&
+  !assetFolder.entryRelative &&
+  !assetFolder.hasTemplateTags &&
+  (!!assetFolder.service || !isRepositoryUploadDisabled());

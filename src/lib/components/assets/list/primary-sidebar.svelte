@@ -43,7 +43,7 @@
   <Listbox aria-label={$_('asset_folder_list')} aria-controls="assets-container">
     {#each folders as folder ([folder.collectionName, folder.fileName, folder.internalPath].join(':'))}
       {#await sleep() then}
-        {@const { collectionName, internalPath, entryRelative, hasTemplateTags } = folder}
+        {@const { collectionName, internalPath, entryRelative, hasTemplateTags, service } = folder}
         {@const collection = collectionName ? getCollection(collectionName) : undefined}
         <!-- Can’t upload assets if collection assets are saved at entry-relative paths -->
         {@const uploadDisabled = entryRelative || hasTemplateTags}
@@ -105,7 +105,7 @@
           }}
         >
           {#snippet startIcon()}
-            <Icon name={collection?.icon || 'folder'} />
+            <Icon name={service ? 'cloud' : collection?.icon || 'folder'} />
           {/snippet}
           {#snippet endIcon()}
             {#key $allAssets}

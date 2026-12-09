@@ -71,10 +71,12 @@
   // Get media library settings from configuration
   const mediaLibrarySettings = $derived(() => {
     if (serviceType === 'cloud_storage') {
-      const options = getMediaLibraryOptions({ libraryName: serviceId });
+      const options = getMediaLibraryOptions({ libraryName: /** @type {any} */ (serviceId) });
+
       // R2 settings are under 'settings' property, not 'config'
       return options?.settings || {};
     }
+
     return {};
   });
 
@@ -149,6 +151,45 @@
     }
   };
 
+  /**
+   * Let the user pick files, upload them to the service, then select the first uploaded asset so
+   * it can be inserted right away.
+   */
+  const pickAndUpload = () => {
+    const fileInput = document.createElement('input');
+
+    fileInput.type = 'file';
+    fileInput.multiple = true;
+
+    /**
+     *
+     */
+    fileInput.onchange = async () => {
+      const files = Array.from(fileInput.files ?? []);
+
+      if (!files.length || !upload) {
+        return;
+      }
+
+      try {
+        const uploaded = await upload(files, { apiKey, settings: mediaLibrarySettings() });
+
+        error = undefined;
+        await searchAssets();
+
+        if (uploaded?.[0]) {
+          selectAsset(uploaded[0]);
+        }
+      } catch (/** @type {any} */ ex) {
+        // eslint-disable-next-line no-console
+        console.error(ex);
+        error = /CORS|Access to fetch/.test(ex?.message ?? '') ? 'cors_error' : 'upload_failed';
+      }
+    };
+
+    fileInput.click();
+  };
+
   onMount(() => {
     (async () => {
       if (typeof init === 'function') {
@@ -200,49 +241,7 @@
           <Button
             variant="primary"
             label={$_('upload_assets')}
-            onclick={() => {
-              // Create a file input element
-              const fileInput = document.createElement('input');
-              fileInput.type = 'file';
-              fileInput.multiple = true;
-
-              // Handle file selection
-              fileInput.onchange = async (event) => {
-                if (!event.target || !('files' in event.target)) return;
-
-                const inputElement = /** @type {HTMLInputElement} */ (event.target);
-                const files = Array.from(inputElement.files || []);
-
-                if (files.length > 0 && serviceProps.upload) {
-                  try {
-                    // Upload the files
-                    const result = await serviceProps.upload(files, {
-                      apiKey,
-                      settings: mediaLibrarySettings(),
-                    });
-                    console.log('Upload successful:', result);
-                    // Refresh the search results
-                    searchAssets();
-                  } catch (err) {
-                    console.error('Upload failed:', err);
-                    if (
-                      err.message &&
-                      (err.message.includes('CORS') || err.message.includes('Access to fetch'))
-                    ) {
-                      error = 'cors_error';
-                      console.error(
-                        'CORS Error: Make sure your R2 bucket has CORS configured for localhost:1313',
-                      );
-                    } else {
-                      error = 'upload_failed';
-                    }
-                  }
-                }
-              };
-
-              // Trigger file selection dialog
-              fileInput.click();
-            }}
+            onclick={pickAndUpload}
           >
             {#snippet startIcon()}
               <Icon name="cloud_upload" />
@@ -258,49 +257,7 @@
           <Button
             variant="primary"
             label={$_('upload_assets')}
-            onclick={() => {
-              // Create a file input element
-              const fileInput = document.createElement('input');
-              fileInput.type = 'file';
-              fileInput.multiple = true;
-
-              // Handle file selection
-              fileInput.onchange = async (event) => {
-                if (!event.target || !('files' in event.target)) return;
-
-                const inputElement = /** @type {HTMLInputElement} */ (event.target);
-                const files = Array.from(inputElement.files || []);
-
-                if (files.length > 0 && serviceProps.upload) {
-                  try {
-                    // Upload the files
-                    const result = await serviceProps.upload(files, {
-                      apiKey,
-                      settings: mediaLibrarySettings(),
-                    });
-                    console.log('Upload successful:', result);
-                    // Refresh the search results
-                    searchAssets();
-                  } catch (err) {
-                    console.error('Upload failed:', err);
-                    if (
-                      err.message &&
-                      (err.message.includes('CORS') || err.message.includes('Access to fetch'))
-                    ) {
-                      error = 'cors_error';
-                      console.error(
-                        'CORS Error: Make sure your R2 bucket has CORS configured for localhost:1313',
-                      );
-                    } else {
-                      error = 'upload_failed';
-                    }
-                  }
-                }
-              };
-
-              // Trigger file selection dialog
-              fileInput.click();
-            }}
+            onclick={pickAndUpload}
           >
             {#snippet startIcon()}
               <Icon name="cloud_upload" />

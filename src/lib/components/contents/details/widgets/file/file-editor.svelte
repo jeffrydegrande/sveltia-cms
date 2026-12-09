@@ -15,6 +15,7 @@
   import AssetPreview from '$lib/components/assets/shared/asset-preview.svelte';
   import DropZone from '$lib/components/assets/shared/drop-zone.svelte';
   import {
+    allAssetFolders,
     allAssets,
     getAssetByPath,
     getAssetFolder,
@@ -23,7 +24,16 @@
     getMediaKind,
     globalAssetFolder,
   } from '$lib/services/assets';
-  import { getDefaultMediaLibraryOptions, transformFile } from '$lib/services/assets/media-library';
+  import {
+    hasExternalCredentials,
+    isExternalFolder,
+    uploadExternalAssets,
+  } from '$lib/services/assets/external';
+  import {
+    getDefaultMediaLibraryOptions,
+    isRepositoryUploadDisabled,
+    transformFile,
+  } from '$lib/services/assets/media-library';
   import { entryDraft } from '$lib/services/contents/draft';
   import { hasMouse } from '$lib/services/user/env';
   import { formatSize } from '$lib/services/utils/file';
@@ -74,6 +84,7 @@
   let src = $state();
   let showSelectAssetsDialog = $state(false);
   let showSizeLimitDialog = $state(false);
+  let showUploadsDisabledDialog = $state(false);
   let showPhotoCreditDialog = $state(false);
   let photoCredit = $state('');
   /** @type {DropZone | undefined} */
@@ -161,6 +172,19 @@
           // If the selected file has already been uploaded, use the existing asset instead of
           // uploading the same file twice
           asset = existingAsset;
+          file = undefined;
+        } else if (isRepositoryUploadDisabled()) {
+          // Send the file to the cloud storage right away instead of committing it with the entry
+          const externalFolder = $allAssetFolders.find(
+            (f) => isExternalFolder(f) && hasExternalCredentials(f),
+          );
+
+          if (externalFolder) {
+            [asset] = await uploadExternalAssets(externalFolder, [file]);
+          } else {
+            showUploadsDisabledDialog = true;
+          }
+
           file = undefined;
         } else if (file.size > /** @type {number} */ (maxSize)) {
           showSizeLimitDialog = true;
@@ -354,6 +378,10 @@
 
 <AlertDialog bind:open={showSizeLimitDialog} title={$_('assets_dialog.large_file.title')}>
   {$_('warning_oversized_file', { values: { size: formatSize(/** @type {number} */ (maxSize)) } })}
+</AlertDialog>
+
+<AlertDialog bind:open={showUploadsDisabledDialog} title={$_('assets_dialog.uploads_disabled.title')}>
+  {$_('assets_dialog.uploads_disabled.description')}
 </AlertDialog>
 
 <ConfirmationDialog

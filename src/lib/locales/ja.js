@@ -390,6 +390,8 @@ export const strings = {
   view_in_repository: 'レポジトリ内で見る',
   view_on_x: '{service} で見る',
   view_on_live_site: '管理対象サイトで見る',
+  copy_live_url: 'ライブURLをコピー',
+  live_url_copied: 'ライブURLをクリップボードにコピーしました。',
   copy_from: '他の言語からコピー…',
   copy_from_x: '{locale} からコピー',
   translation_options: '翻訳オプション',

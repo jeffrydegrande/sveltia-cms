@@ -3,6 +3,7 @@ import { compare } from '@sveltia/utils/string';
 import equal from 'fast-deep-equal';
 import { _, locale as appLocale } from 'svelte-i18n';
 import { derived, get, writable } from 'svelte/store';
+import { allCloudStorageServices } from '$lib/services/integrations/media-libraries';
 import { prefs } from '$lib/services/user/prefs';
 import { siteConfig } from '$lib/services/config';
 import { backend } from '$lib/services/backends';
@@ -48,7 +49,11 @@ export const showUploadAssetsConfirmDialog = derived(
  * @returns {string} Human-readable label.
  * @see https://decapcms.org/docs/collection-folder/#media-and-public-folder
  */
-export const getFolderLabelByCollection = ({ collectionName, fileName, internalPath }) => {
+export const getFolderLabelByCollection = ({ collectionName, fileName, internalPath, service }) => {
+  if (service) {
+    return allCloudStorageServices[service]?.serviceLabel ?? service;
+  }
+
   if (collectionName === undefined) {
     return get(_)(internalPath === undefined ? 'all_assets' : 'global_assets');
   }

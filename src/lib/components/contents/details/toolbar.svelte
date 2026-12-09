@@ -47,6 +47,9 @@
   } = $props();
 
   let showValidationToast = $state(false);
+  let showCopyURLToast = $state(false);
+  /** @type {'success' | 'error'} */
+  let copyURLToastStatus = $state('success');
   let showEditSlugDialog = $state(false);
   let showDeleteDialog = $state(false);
   let showErrorDialog = $state(false);
@@ -87,6 +90,30 @@
       ? getEntryPreviewURL(originalEntry, defaultLocale, collection, collectionFile)
       : undefined,
   );
+  const liveURL = $derived.by(() => {
+    const baseURL = $siteConfig?._baseURL;
+
+    if (!baseURL) {
+      return undefined;
+    }
+
+    // Use the preview URL if available
+    if (previewURL) {
+      return previewURL;
+    }
+
+    // Fall back to site_url + url field or slug
+    const values = $entryDraft?.currentValues?.[defaultLocale];
+    const permalink = values?.url;
+    const slug = $entryDraft?.originalEntry?.locales[defaultLocale]?.slug;
+    const path = permalink || slug;
+
+    if (!path) {
+      return undefined;
+    }
+
+    return `${baseURL.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
+  });
 
   /**
    * Save the entry draft.
@@ -205,6 +232,22 @@
       }}
     />
   {/if}
+  {#if !disabled && liveURL}
+    <Button
+      variant="ghost"
+      label={$_('copy_live_url')}
+      onclick={async () => {
+        try {
+          await navigator.clipboard.writeText(liveURL);
+          copyURLToastStatus = 'success';
+        } catch {
+          copyURLToastStatus = 'error';
+        }
+
+        showCopyURLToast = true;
+      }}
+    />
+  {/if}
   {#if !$isSmallScreen && !disabled && !collectionFile && !isNew}
     {@render overflowButtons()}
   {/if}
@@ -303,6 +346,12 @@
     {$_(errorCount === 1 ? 'entry_validation_error' : 'entry_validation_errors', {
       values: { count: errorCount },
     })}
+  </Alert>
+</Toast>
+
+<Toast bind:show={showCopyURLToast}>
+  <Alert status={copyURLToastStatus}>
+    {$_(copyURLToastStatus === 'success' ? 'live_url_copied' : 'clipboard_error')}
   </Alert>
 </Toast>
 

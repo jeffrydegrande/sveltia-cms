@@ -16,7 +16,6 @@
   /** @type {Props} */
   let {
     /* eslint-disable prefer-const */
-    assets = [],
     useButton = true,
     /* eslint-enable prefer-const */
   } = $props();
@@ -26,40 +25,23 @@
   let dialogOpen = $state(false);
 
   // Access stores directly to avoid reactivity timing issues
-  const currentAssets = $derived.by(() => {
-    return $selectedAssets.length ? $selectedAssets : ($focusedAsset ? [$focusedAsset] : []);
-  });
+  const currentAssets = $derived.by(() => 
+    $selectedAssets.length ? $selectedAssets : ($focusedAsset ? [$focusedAsset] : [])
+  );
 
-  const imageAssets = $derived.by(() => {
-    const filtered = currentAssets.filter(asset => asset.kind === 'image');
-    console.log('Filtering assets:', {
-      input: currentAssets.map(a => ({ name: a.name, kind: a.kind })),
-      output: filtered.map(a => ({ name: a.name, kind: a.kind }))
-    });
-    return filtered;
-  });
+  const imageAssets = $derived.by(() => 
+    currentAssets.filter(asset => asset.kind === 'image')
+  );
   const hasImages = $derived(imageAssets.length > 0);
 
-  // Debug logging to see what's happening
-  $effect(() => {
-    console.log('Carousel Debug (direct stores):', {
-      selectedAssetsLength: $selectedAssets.length,
-      focusedAsset: !!$focusedAsset,
-      totalAssets: currentAssets.length,
-      imageAssets: imageAssets.length,
-      assetNames: currentAssets.map(a => a.name),
-      assetKinds: currentAssets.map(a => ({ name: a.name, kind: a.kind })),
-      hasImages
-    });
-  });
-  
   // Make carousel code reactive to current selection
   const carouselCode = $derived.by(() => {
-    // Get fresh assets to avoid timing issues
-    const freshAssets = $selectedAssets.length ? $selectedAssets : ($focusedAsset ? [$focusedAsset] : []);
+    // Get fresh assets to avoid timing issues  
+    const freshAssets = $selectedAssets.length 
+      ? $selectedAssets 
+      : ($focusedAsset ? [$focusedAsset] : []);
     const freshImageAssets = freshAssets.filter(asset => asset.kind === 'image');
     
-    console.log('Generating carousel code for:', freshImageAssets.map(a => a.name));
     if (freshImageAssets.length === 0) return '';
     
     const lines = ['{{< carousel >}}'];
@@ -67,7 +49,6 @@
     // eslint-disable-next-line no-restricted-syntax
     for (const asset of freshImageAssets) {
       const publicURL = getAssetPublicURL(asset, { pathOnly: true });
-      console.log('Asset:', asset.name, 'URL:', publicURL);
 
       if (publicURL) {
         lines.push(publicURL);
@@ -75,7 +56,6 @@
     }
     
     lines.push('{{< /carousel >}}');
-    console.log('Final carousel code:', lines.join('\n'));
     return lines.join('\n');
   });
 

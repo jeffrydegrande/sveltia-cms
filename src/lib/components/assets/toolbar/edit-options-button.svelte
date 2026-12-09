@@ -72,7 +72,7 @@
         variant="ghost"
         label={$_('rename')}
         aria-label={$_('rename_asset')}
-        disabled={!asset}
+        disabled={!asset || !!asset.folder?.service}
         onclick={() => {
           $renamingAsset = asset;
         }}

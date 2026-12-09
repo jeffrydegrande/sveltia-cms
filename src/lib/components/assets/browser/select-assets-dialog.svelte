@@ -19,8 +19,17 @@
   import ExternalAssetsPanel from '$lib/components/assets/browser/external-assets-panel.svelte';
   import InternalAssetsPanel from '$lib/components/assets/browser/internal-assets-panel.svelte';
   import ViewSwitcher from '$lib/components/common/page-toolbar/view-switcher.svelte';
-  import { allAssets, getAssetFolder, getAssetKind, globalAssetFolder } from '$lib/services/assets';
-  import { getStockAssetMediaLibraryOptions } from '$lib/services/assets/media-library';
+  import {
+    allAssets,
+    canCreateAsset,
+    getAssetFolder,
+    getAssetKind,
+    globalAssetFolder,
+  } from '$lib/services/assets';
+  import {
+    getMediaLibraryOptions,
+    getStockAssetMediaLibraryOptions,
+  } from '$lib/services/assets/media-library';
   import { selectAssetsView, showContentOverlay } from '$lib/services/contents/draft/editor';
   import {
     allCloudStorageServices,
@@ -234,6 +243,19 @@
   };
 
   $effect.pre(() => {
+    // Prefer a cloud storage service that is configured in the site config and has a key
+    const cloudServiceId = Object.keys(allCloudStorageServices).find((serviceId) => {
+      const options = getMediaLibraryOptions({ libraryName: /** @type {any} */ (serviceId) });
+
+      return Object.keys(options).length && $prefs?.apiKeys?.[serviceId];
+    });
+
+    if (cloudServiceId) {
+      libraryName = cloudServiceId;
+
+      return;
+    }
+
     // Select the first enabled folder
     const id = Object.entries(allDefaultLibraryFolders).find(([, { enabled }]) => enabled)?.[0];
 
@@ -271,7 +293,7 @@
       aria-label={$_(`assets_dialog.search_for_${kind ?? 'file'}`)}
     />
   {/if}
-  {#if isDefaultLibrary}
+  {#if isDefaultLibrary && canCreateAsset(selectedFolder)}
     <Button
       variant="primary"
       label={$_('upload')}
@@ -388,7 +410,9 @@
           {searchTerms}
           basePath={selectedFolder.internalPath}
           onDrop={({ files }) => {
-            onDrop(files);
+            if (canCreateAsset(selectedFolder)) {
+              onDrop(files);
+            }
           }}
         />
       {/if}

@@ -24,6 +24,14 @@ import {
  */
 
 /**
+ * Whether uploads to the repository media folders are switched off. Set `media_libraries.default`
+ * to `false` in the site config to force every upload to a cloud storage service.
+ * @returns {boolean} Result.
+ */
+export const isRepositoryUploadDisabled = () =>
+  /** @type {any} */ (get(siteConfig))?.media_libraries?.default === false;
+
+/**
  * Get any media library options. Support both new and legacy options at the field level and global.
  * @param {object} [options] Options.
  * @param {MediaLibraryName} [options.libraryName] Library name.

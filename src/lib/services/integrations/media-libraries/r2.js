@@ -50,6 +50,14 @@ const bufferToHex = (buffer) => Array.from(new Uint8Array(buffer))
     .join('');
 
 /**
+ * Percent-encode a string the way AWS Signature V4 requires (RFC 3986, no exceptions for `!'()*`).
+ * @param {string} str String to encode.
+ * @returns {string} Encoded string.
+ */
+const encodeRfc3986 = (str) =>
+  encodeURIComponent(str).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/**
  * Generate AWS Signature V4 for Cloudflare R2 API requests.
  * This is a proper implementation that works for S3-compatible API operations.
  * @param {object} options Options for signature generation.
@@ -60,14 +68,16 @@ const bufferToHex = (buffer) => Array.from(new Uint8Array(buffer))
  * @param {string} options.accountId Account ID for R2.
  * @param {string} options.bucket Bucket name.
  * @param {string} options.path Path within the bucket (without leading slash).
- * @param {Record<string, string>} [options.headers={}] Request headers.
- * @param {Record<string, string>} [options.queryParams={}] Query parameters
- * @param {string} [options.service='s3'] AWS service (use 's3' for R2)
- * @param {Date} [options.date=new Date()] Request date
- * @param {string} [options.payload=''] Request payload
- * @returns {Promise<{ url: string, headers: Record<string, string> }>} Object containing the signed URL and headers
+ * @param {Record<string, string>} [options.headers] Request headers.
+ * @param {Record<string, string>} [options.queryParams] Query parameters.
+ * @param {string} [options.service] AWS service (use 's3' for R2).
+ * @param {Date} [options.date] Request date.
+ * @param {string} [options.payload] Request payload.
+ * @param {boolean} [options.unsignedPayload] Skip body hashing. Use for uploads where the body
+ * is not available at sign time. Sets `x-amz-content-sha256` to `UNSIGNED-PAYLOAD`.
+ * @returns {Promise<{ url: string, headers: Record<string, string> }>} Signed URL and headers.
  */
-const getSignedRequest = async (options) => {
+export const getSignedRequest = async (options) => {
   const {
     method,
     region,
@@ -81,6 +91,7 @@ const getSignedRequest = async (options) => {
     service = 's3',
     date = new Date(),
     payload = '',
+    unsignedPayload = false,
   } = options;
 
   // Format date strings needed for the request
@@ -89,29 +100,23 @@ const getSignedRequest = async (options) => {
   // Prepare the canonical request
   // For path-style addressing, the canonical URI includes the bucket name
   // For listing operations (when path is empty), we need to add a trailing slash
-  const canonicalURI = path ? `/${bucket}/${path}` : `/${bucket}/`;
+  // S3 wants each path segment percent-encoded once, and the request URL must use the same
+  // encoded form. Without this, file names with spaces or brackets fail the signature check.
+  const encodedPath = path.split('/').map(encodeRfc3986).join('/');
+  const canonicalURI = path ? `/${bucket}/${encodedPath}` : `/${bucket}/`;
 
   // Sort and encode query parameters (AWS specific encoding)
   const canonicalQueryString = Object.keys(queryParams)
     .sort()
-    .map((key) => {
+    .map((key) => 
       // AWS uses specific encoding rules
-      const encodedKey = encodeURIComponent(key).replace(
-        /[!'()*]/g,
-        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-      );
-
-      const encodedValue = encodeURIComponent(queryParams[key]).replace(
-        /[!'()*]/g,
-        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-      );
-
-      return `${encodedKey}=${encodedValue}`;
-    })
+       `${encodeRfc3986(key)}=${encodeRfc3986(queryParams[key])}`
+    )
     .join('&');
 
-  // Create payload hash
-  const payloadHash = await sha256(payload);
+  // Create payload hash. For uploads the body is not known at sign time, so declare
+  // UNSIGNED-PAYLOAD and let R2 skip body-hash validation.
+  const payloadHash = unsignedPayload ? 'UNSIGNED-PAYLOAD' : await sha256(payload);
 
   // Add required headers
   /** @type {Record<string, string>} */
@@ -126,7 +131,7 @@ const getSignedRequest = async (options) => {
   const canonicalHeaders = Object.keys(allHeaders)
     .sort()
     .map((key) => {
-      // AWS requires specific header formatting: lowercase key, single space after colon, trimmed value
+      // AWS header format: lowercase key, single space after the colon, trimmed value
       const lowerKey = key.toLowerCase();
       const trimmedValue = allHeaders[key].toString().trim().replace(/\s+/g, ' ');
 
@@ -155,20 +160,6 @@ const getSignedRequest = async (options) => {
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
   const canonicalRequestHash = await sha256(canonicalRequest);
   const stringToSign = [algorithm, amzDate, credentialScope, canonicalRequestHash].join('\n');
-
-  // Debug logging for signature calculation
-  console.log('=== AWS Signature V4 Debug ===');
-  console.log('Date:', amzDate);
-  console.log('Region:', region);
-  console.log('Canonical URI:', canonicalURI);
-  console.log('Canonical Query String:', canonicalQueryString);
-  console.log('Canonical Headers:', canonicalHeaders);
-  console.log('Signed Headers:', signedHeaders);
-  console.log('Payload Hash:', payloadHash);
-  console.log('Canonical Request:', canonicalRequest);
-  console.log('String to Sign:', stringToSign);
-  console.log('Credential Scope:', credentialScope);
-
   // Create the signature
   const kDate = await hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
   const kRegion = await hmacSha256(kDate, region);
@@ -187,7 +178,7 @@ const getSignedRequest = async (options) => {
   let url = `https://${accountId}.r2.cloudflarestorage.com/${bucket}`;
 
   if (path) {
-    url += `/${path}`;
+    url += `/${encodedPath}`;
   } else {
     // For listing operations, add trailing slash
     url += '/';
@@ -232,14 +223,15 @@ const init = async () =>
 
 /**
  * Generate authenticated upload details for R2.
- * @param {string} apiKey Combined credentials in format "accountId:accessKeyId:accessKeySecret:bucketName:bucketRegion:customDomain".
+ * @param {string} apiKey Credentials, see `apiKeyHelp` below.
  * @param {string} fileName Name of the file to upload.
  * @param {string} contentType MIME type of the file.
  * @param {object} [settings] Optional R2 media library settings.
  * @param {boolean} [settings.publicPath] Whether to use a public URL path.
  * @param {string} [settings.customDomain] Custom domain to use for URLs.
  * @param {string} [settings.pathPrefix] Prefix to add to uploaded files.
- * @returns {Promise<{uploadURL: string, publicURL: string, headers: Record<string, string>}>} Upload details.
+ * @returns {Promise<{ uploadURL: string, publicURL: string, headers: Record<string, string> }>}
+ * Upload details.
  */
 const generateUploadURL = async (apiKey, fileName, contentType, settings = {}) => {
   try {
@@ -278,6 +270,7 @@ const generateUploadURL = async (apiKey, fileName, contentType, settings = {}) =
       headers: {
         'Content-Type': contentType,
       },
+      unsignedPayload: true,
     });
 
     // The public URL for accessing the file (use custom domain if provided)
@@ -304,10 +297,9 @@ const generateUploadURL = async (apiKey, fileName, contentType, settings = {}) =
  */
 const uploadFile = async (uploadURL, file, headers) => {
   try {
-    console.log('Uploading file to:', uploadURL);
-    console.log('Upload headers:', headers);
 
     // Prepare headers for the request, ensuring CORS compatibility
+    /** @type {Record<string, string>} */
     const requestHeaders = {
       ...headers,
       // Don't override Content-Type if it's already in the signed headers
@@ -317,8 +309,6 @@ const uploadFile = async (uploadURL, file, headers) => {
     // Remove any headers that might cause CORS preflight issues
     // The Authorization header is already included in the signed headers
     delete requestHeaders.Host; // Browser will set this automatically
-
-    console.log('Final request headers:', requestHeaders);
 
     // Make a PUT request with the signed headers
     const response = await fetch(uploadURL, {
@@ -337,9 +327,8 @@ const uploadFile = async (uploadURL, file, headers) => {
       throw new Error(`Upload failed with status ${response.status}: ${response.statusText}`);
     }
 
-    console.log('File uploaded successfully');
     
-  } catch (error) {
+  } catch (/** @type {any} */ error) {
     console.error('Error uploading file:', error);
 
     if (error.message && error.message.includes('CORS')) {
@@ -359,7 +348,7 @@ const uploadFile = async (uploadURL, file, headers) => {
  * Search files in the R2 bucket.
  * @param {string} query Search query.
  * @param {object} options Options.
- * @param {string} options.apiKey Combined credentials in format "accountId:accessKeyId:accessKeySecret:bucketName:bucketRegion:customDomain".
+ * @param {string} options.apiKey Credentials, see `apiKeyHelp` below.
  * @param {object} [options.settings] Optional R2 media library settings.
  * @param {boolean} [options.settings.publicPath] Whether to use a public URL path.
  * @param {string} [options.settings.customDomain] Custom domain to use for URLs.
@@ -387,7 +376,6 @@ const search = async (query, { apiKey, settings = {} }) => {
 
     // Settings with defaults - prioritize settings over API key config
     const {
-      publicPath = true,
       customDomain = settings.customDomain || configCustomDomain || '',
       pathPrefix = settings.pathPrefix || '',
     } = settings;
@@ -405,25 +393,19 @@ const search = async (query, { apiKey, settings = {} }) => {
     // Try to list objects from the bucket
     // For R2 buckets with custom domains, we need to try different approaches
     try {
-      let listUrl;
-      let response;
-
-      // Use proper AWS Signature V4 authentication for listing objects
-      console.log('Attempting authenticated S3 API request for listing objects...');
-
-      // Function to fetch all objects using pagination
       /**
-       *
+       * Fetch all objects using pagination.
+       * @returns {Promise<{ key: string, size: number, lastModified: Date }[]>} All objects.
        */
       const fetchAllObjects = async () => {
+        /** @type {{ key: string, size: number, lastModified: Date }[]} */
         const allObjects = [];
         let continuationToken = null;
         let requestCount = 0;
         const maxRequests = 20; // Limit to prevent infinite loops (20 * 1000 = 20k files max)
 
         do {
-          requestCount++;
-          console.log(`Fetching batch ${requestCount}...`);
+          requestCount += 1;
 
           // Prepare query parameters for this batch
           /** @type {Record<string, string>} */
@@ -445,7 +427,7 @@ const search = async (query, { apiKey, settings = {} }) => {
           // Get signed request for this batch
           const signedRequest = await getSignedRequest({
             method: 'GET',
-            region,
+            region: bucketRegion,
             accessKeyId,
             secretAccessKey: accessKeySecret,
             accountId,
@@ -454,7 +436,6 @@ const search = async (query, { apiKey, settings = {} }) => {
             queryParams: batchQueryParams,
           });
 
-          console.log(`Making authenticated request ${requestCount} to:`, signedRequest.url);
 
           const response = await fetch(signedRequest.url, {
             method: 'GET',
@@ -466,7 +447,6 @@ const search = async (query, { apiKey, settings = {} }) => {
           });
 
           if (!response.ok) {
-            console.error(`Batch ${requestCount} failed:`, response.status, response.statusText);
             break;
           }
 
@@ -477,7 +457,6 @@ const search = async (query, { apiKey, settings = {} }) => {
           // Extract objects from this batch
           const contents = Array.from(xmlDoc.getElementsByTagName('Contents'));
 
-          console.log(`Batch ${requestCount}: Found ${contents.length} objects`);
 
           contents.forEach((content) => {
             const key = content.getElementsByTagName('Key')[0]?.textContent;
@@ -499,25 +478,17 @@ const search = async (query, { apiKey, settings = {} }) => {
             const nextToken = xmlDoc.getElementsByTagName('NextContinuationToken')[0]?.textContent;
 
             continuationToken = nextToken;
-            console.log(
-              `More objects available, continuation token: ${nextToken?.substring(0, 20)}...`,
-            );
           } else {
             continuationToken = null;
-            console.log('All objects fetched');
           }
         } while (continuationToken && requestCount < maxRequests);
 
-        console.log(`Total objects fetched: ${allObjects.length} from ${requestCount} batches`);
         return allObjects;
       };
 
       // Fetch all objects using pagination
       const allRawObjects = await fetchAllObjects();
-
       // Process the fetched objects into assets
-      console.log('Processing fetched objects into assets...');
-
       /** @type {ExternalAsset[]} */
       const assets = [];
       // Use the custom domain for URLs if specified, otherwise use the base URL
@@ -562,10 +533,9 @@ const search = async (query, { apiKey, settings = {} }) => {
       // Sort assets by last modified date in reverse chronological order (newest first)
       assets.sort((a, b) => 
         // For files, sort by lastModified date (newest first)
-         new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
+         new Date(b.lastModified ?? 0).getTime() - new Date(a.lastModified ?? 0).getTime()
       );
 
-      console.log(`Processed ${assets.length} assets, returning newest first`);
       return assets;
     } catch (error) {
       console.error('Error listing objects from R2:', error);
@@ -584,121 +554,10 @@ const search = async (query, { apiKey, settings = {} }) => {
  */
 
 /**
- * Process an XML response from an S3/R2 list objects request.
- * @param {Response} response The fetch response.
- * @param {string} baseUrl The base URL for objects.
- * @param {string} prefixPath The current prefix path.
- * @param {string} searchPrefix The search prefix to filter results.
- * @returns {Promise<ExternalAsset[]>} Parsed assets.
- */
-const processListResponse = async (response, baseUrl, prefixPath, searchPrefix) => {
-  try {
-    // Parse the XML response
-    const text = await response.text();
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(text, 'application/xml');
-    // Extract object keys
-    const contents = Array.from(xmlDoc.getElementsByTagName('Contents'));
-    const prefixes = Array.from(xmlDoc.getElementsByTagName('CommonPrefixes'));
-    /** @type {ExternalAsset[]} */
-    const assets = [];
-
-    // Process files
-    contents.forEach((content) => {
-      const key = content.getElementsByTagName('Key')[0]?.textContent;
-      const size = parseInt(content.getElementsByTagName('Size')[0]?.textContent || '0', 10);
-
-      const lastModified = new Date(
-        content.getElementsByTagName('LastModified')[0]?.textContent || '',
-      );
-
-      if (key) {
-        // Skip directory markers (empty files ending with /)
-        if (key.endsWith('/') && size === 0) {
-          return;
-        }
-
-        // Extract filename (remove the prefix)
-        const fileName = key.replace(prefixPath, '');
-
-        // Skip if we're filtering by prefix and the filename doesn't match
-        if (searchPrefix && !fileName.toLowerCase().includes(searchPrefix)) {
-          return;
-        }
-
-        // Determine file kind based on extension
-        const extension = fileName.split('.').pop()?.toLowerCase() || '';
-        /** @type {AssetKind} */
-        let fileKind = 'other';
-
-        if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(extension)) {
-          fileKind = 'image';
-        } else if (['mp4', 'webm', 'mov'].includes(extension)) {
-          fileKind = 'video';
-        } else if (['mp3', 'wav', 'ogg'].includes(extension)) {
-          fileKind = 'audio';
-        } else if (['pdf', 'doc', 'docx', 'txt'].includes(extension)) {
-          fileKind = 'document';
-        }
-
-        assets.push({
-          id: key,
-          description: fileName,
-          previewURL: fileKind === 'image' ? `${baseUrl}/${key}` : '',
-          downloadURL: `${baseUrl}/${key}`,
-          fileName,
-          kind: fileKind,
-          lastModified,
-          size,
-        });
-      }
-    });
-
-    // Process directories (CommonPrefixes)
-    prefixes.forEach((prefix) => {
-      const prefixPath = prefix.getElementsByTagName('Prefix')[0]?.textContent;
-
-      if (prefixPath) {
-        // Extract directory name from the prefix
-        // For example, if prefixPath is "images/animals/" and the current prefix is "images/",
-        // we want to extract "animals" as the directory name
-        const dirName = prefixPath.split('/').filter(Boolean).pop();
-
-        assets.push({
-          id: prefixPath,
-          description: `${dirName}/`,
-          previewURL: '', // No preview for directories
-          downloadURL: '', // No download for directories
-          fileName: `${dirName}/`,
-          kind: 'document', // Use document for directories
-          lastModified: new Date(),
-          size: 0,
-        });
-      }
-    });
-
-    // Sort assets by last modified date in reverse chronological order (newest first)
-    assets.sort((a, b) => {
-      // Handle directories - put them at the top
-      if (a.kind === 'document' && b.kind !== 'document') return -1;
-      if (b.kind === 'document' && a.kind !== 'document') return 1;
-
-      // For files, sort by lastModified date (newest first)
-      return new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime();
-    });
-
-    return assets;
-  } catch (error) {
-    console.error('Error processing list response:', error);
-    return [];
-  }
-};
-
-/**
  * Upload files to R2.
  * @param {File[]} files Files to upload.
  * @param {object} options Options.
- * @param {string} options.apiKey Combined credentials in format "accountId:accessKeyId:accessKeySecret:bucketName:bucketRegion:customDomain".
+ * @param {string} options.apiKey Credentials, see `apiKeyHelp` below.
  * @param {object} [options.settings] Optional R2 media library settings.
  * @param {boolean} [options.settings.publicPath] Whether to use a public URL path.
  * @param {string} [options.settings.customDomain] Custom domain to use for URLs.
@@ -710,81 +569,92 @@ const upload = async (files, { apiKey, settings = {} }) => {
     return Promise.reject(new Error('API key is required'));
   }
 
+  const [accountId, accessKeyId, accessKeySecret, bucketName] = apiKey.split(':');
+
+  if (!accountId || !accessKeyId || !accessKeySecret || !bucketName) {
+    return Promise.reject(new Error('Invalid API key format'));
+  }
+
+  const { pathPrefix = '' } = settings;
+  const prefixPath = pathPrefix ? `${pathPrefix.replace(/\/$/, '')}/` : '';
+
   try {
-    const [
-      accountId,
-      accessKeyId,
-      accessKeySecret,
-      bucketName,
-      bucketRegion = 'auto',
-      configCustomDomain = '',
-    ] = apiKey.split(':');
+    return await Promise.all(
+      files.map(async (file) => {
+        const fileName = file.name;
+        const contentType = file.type || 'application/octet-stream';
 
-    if (!accountId || !accessKeyId || !accessKeySecret || !bucketName) {
-      return Promise.reject(new Error('Invalid API key format'));
-    }
+        const { uploadURL, publicURL, headers } = await generateUploadURL(
+          apiKey,
+          fileName,
+          contentType,
+          settings,
+        );
 
-    // Settings with defaults - prioritize settings over API key config
-    const {
-      publicPath = true,
-      customDomain = settings.customDomain || configCustomDomain || '',
-      pathPrefix = settings.pathPrefix || '',
-    } = settings;
+        await uploadFile(uploadURL, file, headers);
 
-    const baseUrl = customDomain || `https://${bucketName}.${accountId}.r2.cloudflarestorage.com`;
-    const uploadedAssets = [];
+        /** @type {AssetKind} */
+        const kind = contentType.startsWith('image/')
+          ? 'image'
+          : contentType.startsWith('video/')
+            ? 'video'
+            : contentType.startsWith('audio/')
+              ? 'audio'
+              : contentType.includes('pdf')
+                ? 'document'
+                : 'other';
 
-    // Process each file
-    for (const file of files) {
-      const fileName = file.name;
-      const contentType = file.type;
-
-      // Generate authenticated upload details
-      const { uploadURL, publicURL, headers } = await generateUploadURL(
-        apiKey,
-        fileName,
-        contentType,
-        settings,
-      );
-
-      // Upload the file with authentication
-      await uploadFile(uploadURL, file, headers);
-
-      // Apply path prefix if any
-      const prefixPath = pathPrefix ? `${pathPrefix.replace(/\/$/, '')}/` : '';
-      const fullFileName = `${prefixPath}${fileName}`;
-
-      // Create an asset entry for the uploaded file
-      /** @type {AssetKind} */
-      const kind = contentType.startsWith('image/')
-        ? 'image'
-        : contentType.startsWith('video/')
-          ? 'video'
-          : contentType.startsWith('audio/')
-            ? 'audio'
-            : contentType.includes('pdf')
-              ? 'document'
-              : 'other';
-
-      const asset = {
-        id: fileName,
-        description: fileName,
-        previewURL: publicURL,
-        downloadURL: publicURL,
-        fileName: fullFileName,
-        kind,
-        lastModified: new Date(),
-        size: file.size,
-      };
-
-      uploadedAssets.push(asset);
-    }
-
-    return uploadedAssets;
+        return {
+          id: `${prefixPath}${fileName}`,
+          description: fileName,
+          previewURL: publicURL,
+          downloadURL: publicURL,
+          fileName: `${prefixPath}${fileName}`,
+          kind,
+          lastModified: new Date(),
+          size: file.size,
+        };
+      }),
+    );
   } catch (error) {
     console.error('Error uploading to R2:', error);
     return Promise.reject(error);
   }
+};
+
+/**
+ * Delete objects from R2.
+ * @param {string[]} keys Object keys, including any path prefix.
+ * @param {object} options Options.
+ * @param {string} options.apiKey Credentials, see `apiKeyHelp` below.
+ */
+const remove = async (keys, { apiKey }) => {
+  const [accountId, accessKeyId, accessKeySecret, bucketName, bucketRegion = 'auto'] =
+    apiKey.split(':');
+
+  if (!accountId || !accessKeyId || !accessKeySecret || !bucketName) {
+    throw new Error('Invalid API key format');
+  }
+
+  await Promise.all(
+    keys.map(async (key) => {
+      const { url, headers } = await getSignedRequest({
+        method: 'DELETE',
+        region: bucketRegion,
+        accessKeyId,
+        secretAccessKey: accessKeySecret,
+        accountId,
+        bucket: bucketName,
+        path: key,
+      });
+
+      const response = await fetch(url, { method: 'DELETE', headers, mode: 'cors' });
+
+      if (!response.ok) {
+        throw new Error(`Delete failed with status ${response.status}`);
+      }
+    }),
+  );
 };
 
 /**
@@ -796,7 +666,8 @@ export default {
   serviceLabel: 'Cloudflare R2',
   serviceURL: 'https://www.cloudflare.com/products/r2/',
   showServiceLink: true,
-  hotlinking: false,
+  // Insert the public URL. `false` would download the file and commit it to the repository.
+  hotlinking: true,
   authType: 'api_key',
   developerURL: 'https://developers.cloudflare.com/r2/',
   apiKeyURL: 'https://dash.cloudflare.com/?to=/:account/r2/overview',
@@ -806,4 +677,5 @@ export default {
   init,
   search,
   upload,
+  remove,
 };
