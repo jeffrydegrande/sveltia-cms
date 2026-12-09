@@ -396,34 +396,38 @@ const fetchFileList = async (lastHash) => {
  * @param {(BaseEntryListItem | BaseAssetListItem)[]} fetchingFiles Base entry/asset list items.
  * @returns {Promise<RepositoryContentsMap>} Fetched contents map.
  */
-const fetchFileContents = async (fetchingFiles) => {
+export const fetchFileContents = async (fetchingFiles) => {
   const { owner, repo, branch } = repository;
-  const fetchingFileList = structuredClone(fetchingFiles);
+
+  // Assets do not need the text or the last commit. A commit lookup for each asset made the
+  // query time out in repositories with many assets.
+  const fetchingFileList = structuredClone(fetchingFiles)
+    .map((file, index) => ({ ...file, index }))
+    .filter(({ type }) => type === 'entry');
+
   /** @type {any[][]} */
   const chunks = [];
-  const chunkSize = 250;
+  // GitHub stops a GraphQL query after 10 seconds. Each `history` lookup below is slow in a
+  // repository with many commits, so keep each batch small.
+  const chunkSize = 50;
   /** @type {any} */
   const results = {};
 
   /**
    * Get a query string for a new API request.
    * @param {any[]} chunk Sliced `fetchingFileList`.
-   * @param {number} startIndex Start index.
    * @returns {string} Query string.
    */
-  const getQuery = (chunk, startIndex) => {
+  const getQuery = (chunk) => {
     const innerQuery = chunk
-      .map(({ type, path, sha }, i) => {
+      .map(({ path, sha, index }) => {
         const str = [];
-        const index = startIndex + i;
 
-        if (type === 'entry') {
-          str.push(`
-            content_${index}: object(oid: "${sha}") {
-              ... on Blob { text }
-            }
-          `);
-        }
+        str.push(`
+          content_${index}: object(oid: "${sha}") {
+            ... on Blob { text }
+          }
+        `);
 
         str.push(`
           commit_${index}: ref(qualifiedName: "${branch}") {
@@ -460,36 +464,43 @@ const fetchFileContents = async (fetchingFiles) => {
     `;
   };
 
-  dataLoadedProgress.set(0);
+  if (fetchingFileList.length) {
+    dataLoadedProgress.set(0);
 
-  // Show a fake progressbar because the request waiting time is long
-  const dataLoadedProgressInterval = window.setInterval(() => {
-    dataLoadedProgress.update((progress = 0) => progress + 1);
-  }, fetchingFileList.length / 10);
+    // Show a fake progressbar because the request waiting time is long
+    const dataLoadedProgressInterval = window.setInterval(() => {
+      dataLoadedProgress.update((progress = 0) => progress + 1);
+    }, fetchingFileList.length / 10);
 
-  for (let i = 0; i < fetchingFileList.length; i += chunkSize) {
-    chunks.push(fetchingFileList.slice(i, i + chunkSize));
+    for (let i = 0; i < fetchingFileList.length; i += chunkSize) {
+      chunks.push(fetchingFileList.slice(i, i + chunkSize));
+    }
+
+    // Split the file list into chunks and repeat requests to avoid API timeout
+    await Promise.all(
+      chunks.map(async (chunk, index) => {
+        // Add a short delay to avoid Too Many Requests error
+        await sleep(index * 500);
+
+        const result = /** @type {{ repository: Record<string, any> }} */ (
+          await fetchGraphQL(getQuery(chunk))
+        );
+
+        Object.assign(results, result.repository);
+      }),
+    );
+
+    window.clearInterval(dataLoadedProgressInterval);
+    dataLoadedProgress.set(undefined);
   }
 
-  // Split the file list into chunks and repeat requests to avoid API timeout
-  await Promise.all(
-    chunks.map(async (chunk, index) => {
-      // Add a short delay to avoid Too Many Requests error
-      await sleep(index * 500);
-
-      const result = /** @type {{ repository: Record<string, any> }} */ (
-        await fetchGraphQL(getQuery(chunk, index * chunkSize))
-      );
-
-      Object.assign(results, result.repository);
-    }),
-  );
-
-  window.clearInterval(dataLoadedProgressInterval);
-  dataLoadedProgress.set(undefined);
-
   return Object.fromEntries(
-    fetchingFiles.map(({ path, sha, size }, index) => {
+    fetchingFiles.map(({ type, path, sha, size }, index) => {
+      if (type !== 'entry') {
+        // eslint-disable-next-line object-shorthand
+        return [path, { sha, size: /** @type {number} */ (size), meta: {} }];
+      }
+
       const {
         author: { name, email, user: _user },
         committedDate,
